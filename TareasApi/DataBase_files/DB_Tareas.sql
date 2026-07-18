@@ -92,7 +92,7 @@ BEGIN
         SUM(CASE WHEN t.EstatusId = 1 THEN 1 ELSE 0 END) AS TareasPendientes,
         SUM(CASE WHEN t.FechaLimite < GETDATE() AND t.EstatusId <> 3 THEN 1 ELSE 0 END) AS TareasVencidas
     FROM Usuario u
-    LEFT JOIN Task t ON t.UsuarioResponsableId = u.ID
+    LEFT JOIN Task t ON t.UsuarioResponsableId = u.ID AND t.Eliminado = 0
     GROUP BY u.ID, u.Nombre;
 END
 GO

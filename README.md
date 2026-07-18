@@ -9,11 +9,11 @@ API REST desarrollada en **ASP.NET Core (.NET 8)** con **Entity Framework Core**
 
 ## Configuración
 
-1. **Crea la base de datos.** El script `DataBase_files/DB_Tareas.sql` incluye todo lo necesario: creación de la base `Tareas`, tablas (`Usuario`, `Prioridad`, `Estatus`, `Task`, `TaskHistory`), llaves foráneas, índices, datos iniciales (catálogos de Prioridad y Estatus, usuario de prueba), el trigger de historial de cambios de estatus y el stored procedure para tareas pendientes y vencidas por usuario.
+1. **Crea la base de datos.** El script `DataBase_files/DB_Tareas.sql` incluye todo lo necesario: creación de la base `Tareas`, tablas (`Users`, `Prioridad`, `Estatus`, `Task`, `TaskHistory`), llaves foráneas, índices, datos iniciales (catálogos de Prioridad y Estatus, usuario de prueba), el trigger de historial de cambios de estatus y el stored procedure `sp_GetPendingTasks` (tareas pendientes y vencidas por usuario).
 
    Solo abre el archivo en SQL Server Management Studio (SSMS), conectado a tu instancia de SQL Server, y ejecútalo completo (`F5` o botón "Execute"). No requiere pasos adicionales.
 
-   Opcionalmente, `DataBase_files/Pruebas.sql` contiene inserts de prueba para la tabla `Task`, útiles para probar los endpoints (filtros, paginación, reporte de pendientes) sin tener que crear tareas manualmente.
+   Opcionalmente, `DataBase_files/Pruebas.sql` contiene inserts de prueba para la tabla `Task`, útiles para probar los endpoints (filtros, paginación) sin tener que crear tareas manualmente.
 
 2. Configura la cadena de conexión en `appsettings.json`:
    ```json
@@ -24,7 +24,6 @@ API REST desarrollada en **ASP.NET Core (.NET 8)** con **Entity Framework Core**
    }
    ```
    > Ajusta `Server` según tu entorno.
-
 
 3. La API quedará disponible en algo como:
    ```
@@ -45,8 +44,8 @@ TareasApi/
 ├── DB/
 │   └── AppDbContext.cs         # DbContext de Entity Framework
 ├── Models/
-│   ├── Entity/                 # Entidades (Task, Usuario, Prioridad, Estatus)
-│   └── Dto/                    # DTOs de entrada (AddTareaDto, UpdateTareaDto)
+│   ├── Entity/                 # Entidades (Task, Users, Prioridad, Estatus, TaskHistory)
+│   └── Dto/                    # DTOs (AddTareaDto, UpdateTareaDto, TareasPendientesDto)
 ├── DataBase_files/
 │   ├── DB_Tareas.sql           # Script de creación de la base de datos
 │   └── Pruebas.sql             # Inserts de prueba para la tabla Task
@@ -56,38 +55,49 @@ TareasApi/
 
 ## Endpoints
 
-### CRUD de tareas (`/api/task`)
+### CRUD de tareas (`/tasks`)
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/api/task` | Lista tareas |
-| GET | `/api/task/{id}` | Obtiene una tarea por ID |
-| POST | `/api/task` | Crea una nueva tarea |
-| PUT | `/api/task/{id}` | Actualiza una tarea existente |
-| DELETE | `/api/task/{id}` | Elimina (soft delete) una tarea |
+| GET | `/tasks` | Lista tareas |
+| GET | `/tasks/{id}` | Obtiene una tarea por ID |
+| POST | `/tasks` | Crea una nueva tarea |
+| PUT | `/tasks/{id}` | Actualiza una tarea existente |
+| DELETE | `/tasks/{id}` | Elimina (soft delete) una tarea |
 
-**Filtros disponibles en `GET /api/task`** (query string, todos opcionales):
+**Filtros disponibles en `GET /tasks`** (query string, todos opcionales):
 
 | Parámetro | Tipo | Descripción |
 |---|---|---|
 | `prioridadId` | int | Filtra por prioridad |
 | `estatusId` | int | Filtra por estatus |
 | `usuarioId` | int | Filtra por usuario responsable |
-| `fechaInicial` | date | Fecha de creación desde |
-| `fechaFinal` | date | Fecha de creación hasta |
+| `fechaInicial` | date | Fecha límite desde |
+| `fechaFinal` | date | Fecha límite hasta |
 | `page` | int | Número de página (default: 1) |
 | `pageSize` | int | Registros por página (default: 20) |
 
 Ejemplo:
 ```
-GET /api/task?prioridadId=2&page=1&pageSize=20
+GET /tasks?prioridadId=2&page=1&pageSize=20
 ```
 
 ### Reportes (`/reports`)
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/reports/pending-tasks` | Lista de tareas pendientes, con los mismos filtros y paginación que `GET /api/task` (excepto `estatusId`, ya que el reporte está fijo a "Pendiente") |
+| GET | `/reports/pending-tasks` | Resumen de tareas pendientes y vencidas, agrupado por usuario |
+
+Ejemplo de respuesta:
+```json
+[
+  {
+    "usuario": "Fer",
+    "tareasPendientes": 3,
+    "tareasVencidas": 1
+  }
+]
+```
 
 ## Validaciones
 
@@ -109,23 +119,23 @@ GET /api/task?prioridadId=2&page=1&pageSize=20
 
 ## Notas
 
-- El borrado de tareas es lógico (soft delete): se marca `Eliminado = true` en vez de eliminar el registro, y un query filter global excluye automáticamente las tareas eliminadas de todas las consultas.
+- El borrado de tareas es lógico (soft delete): se marca `Eliminado = true` en vez de eliminar el registro, y un query filter global (`HasQueryFilter`) excluye automáticamente las tareas eliminadas de todas las consultas, incluido el reporte de `/reports/pending-tasks`.
+- El cambio de estatus de una tarea (`EstatusId`) dispara el trigger `TRG_Tarea_CambioEstatus`, que registra automáticamente el cambio en `TaskHistory` (estatus anterior y nuevo).
 - Ejemplo de request para crear una tarea:
   ```json
-  POST /api/task
+  POST /tasks
   {
     "titulo": "Revisar reporte mensual",
     "descripcion": "Validar cifras antes de enviarlo",
     "prioridadId": 1,
     "usuarioResponsableId": 1,
     "fechaInicio": "2026-07-17",
-    "fechaLimite": "2026-07-25",
-    "estatusId": 1
+    "fechaLimite": "2026-07-25"
   }
   ```
-- Ejemplo de request para actualizar una tarea (`PUT /api/task/{id}`):
+- Ejemplo de request para actualizar una tarea (`PUT /tasks/{id}`):
    ```json
-   PUT /api/task/1
+   PUT /tasks/1
    {
       "titulo": "Revisar reporte mensual",
       "descripcion": "Validar cifras antes de enviarlo, incluir comparativo con mes anterior",

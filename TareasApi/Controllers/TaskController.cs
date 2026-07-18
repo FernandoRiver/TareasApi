@@ -8,7 +8,7 @@ using Task = TareasApi.Models.Entity.Task;
 
 namespace TareasApi.Controllers
 {
-    [Route("api/[controller]")]
+    [Route("tasks")]
     [ApiController]
     public class TaskController : ControllerBase
     {
